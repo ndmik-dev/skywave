@@ -70,11 +70,27 @@ final class AppState {
     /// Shows change on the hour and tracks every few minutes, so polling is lazy.
     private let pollInterval = Duration.seconds(15)
 
-    init() {
+    private let isDemo: Bool
+
+    init(demo: [Moment]? = nil, showingSave: Bool = false) {
+        isDemo = demo != nil
         do {
             catalog = try Catalog.bundled()
         } catch {
             loadError = "Could not load stations.json: \(error)"
+        }
+        if let demo {
+            favourites = Favourites(defaults: UserDefaults(suiteName: "Skywave.PanelShots")!)
+            moments = demo
+            if showingSave { justSaved = demo.first }
+            current = catalog?.station(id: "nts-1")
+            isPlaying = true
+            canSaveMoment = true
+            nowPlaying = NowPlaying(show: "The Early Bird Show")
+            onAir = ["nts-1": nowPlaying, "dublab": NowPlaying(show: "Beats of All-Nations"),
+                     "cashmere-radio": NowPlaying(show: "Morphing Fields"),
+                     "kiosk-radio": NowPlaying(show: "Outsiders")]
+            return
         }
         eventTask = Task { [player] in
             for await event in player.events { self.handle(event) }
@@ -100,6 +116,7 @@ final class AppState {
 
     /// Refreshes the whole board while the panel is open, and stops when it closes.
     func startWatchingOnAir() {
+        guard !isDemo else { return }
         guard boardTask == nil else { return }
         boardTask = Task {
             while !Task.isCancelled {
@@ -183,7 +200,7 @@ final class AppState {
 
     /// Media keys and the global hotkey.
     func togglePlayback() {
-        if let current, !isPaused {
+        if current != nil, !isPaused {
             pause()
         } else if let station = current ?? lastStation ?? catalog?.favorites.first {
             // Falls back to the first favourite, so the hotkey does something
@@ -228,6 +245,7 @@ final class AppState {
 
     func play(_ station: Station) {
         stopMoment()
+        resilience.noteStopped()
         unreachable.remove(station.id)
         current = station
         lastStation = station
@@ -248,7 +266,8 @@ final class AppState {
     /// A second connection, because the player's own audio is unreachable on
     /// most stations. HLS is served in segments, so there is nothing to keep.
     private func startCapture(for station: Station) {
-        guard station.adapter != .hls else {
+        guard station.supportsCapture else {
+            recorder.stop()
             canSaveMoment = false
             return
         }
@@ -317,20 +336,21 @@ final class AppState {
             return
         }
         guard let held = recorder.snapshot() else {
-            momentError = station.adapter == .hls
+            momentError = !station.supportsCapture
                 ? "\(station.name) cannot be captured"
                 : "Nothing captured yet"
             return
         }
+        let title = nowPlaying.track ?? nowPlaying.show
         Task {
             do {
                 let moment = try await Moments.save(
                     data: held.data,
                     fileExtension: held.fileExtension,
                     station: station,
-                    title: nowPlaying.track ?? nowPlaying.show
+                    title: title
                 )
-                justSaved = moment
+                if current?.id == station.id { justSaved = moment }
                 momentError = nil
                 await refreshMoments()
                 // Long enough to notice, short enough not to become furniture.
@@ -343,13 +363,19 @@ final class AppState {
     }
 
     func refreshMoments() async {
+        guard !isDemo else { return }
         moments = await Moments.saved()
     }
 
     func delete(_ moment: Moment) {
         if playingMomentID == moment.id { stopMoment() }
-        try? Moments.delete(moment)
-        moments.removeAll { $0.id == moment.id }
+        do {
+            try FileManager.default.trashItem(at: moment.url, resultingItemURL: nil)
+            moments.removeAll { $0.id == moment.id }
+            momentError = nil
+        } catch {
+            momentError = error.localizedDescription
+        }
     }
 
     func reveal(_ moment: Moment) {
@@ -364,7 +390,7 @@ final class AppState {
             return
         }
         stopMoment()
-        if isPlaying { pause() }
+        if current != nil && !isPaused { pause() }
         guard let player = try? AVAudioPlayer(contentsOf: moment.url) else {
             momentError = "Could not play \(moment.url.lastPathComponent)"
             return

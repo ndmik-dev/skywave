@@ -13,22 +13,31 @@ func momentChecks() async {
         return
     }
 
+    let recorder = StreamRecorder()
+    let stale = URLSession.shared.dataTask(with: station.stream)
+    recorder.urlSession(.shared, dataTask: stale, didReceive: Data(repeating: 0x55, count: 256))
+    Expect.suite("moments") {
+        Expect.that(recorder.snapshot() == nil, "discard data arriving after stop")
+    }
+
     // Not real audio: this exercises naming, listing and deletion, not decoding.
     let payload = Data(repeating: 0x55, count: 4096)
     let title = "Check — Round / Trip"
 
     do {
-        let before = await Moments.saved().count
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
         let moment = try await Moments.save(
             data: payload,
             fileExtension: "mp3",
             station: station,
-            title: title
+            title: title,
+            directory: folder
         )
-        let listed = await Moments.saved()
+        let listed = await Moments.saved(directory: folder)
 
         Expect.suite("moments") {
-            Expect.that(listed.count == before + 1, "saved moment appears in the listing")
+            Expect.that(listed.count == 1, "saved moment appears in the listing")
             guard let found = listed.first(where: { $0.id == moment.id }) else {
                 Expect.that(false, "saved moment not found by id")
                 return
@@ -41,7 +50,7 @@ func momentChecks() async {
         }
 
         try Moments.delete(moment)
-        let after = await Moments.saved()
+        let after = await Moments.saved(directory: folder)
         Expect.suite("moments") {
             Expect.that(!after.contains { $0.id == moment.id }, "deleted moment leaves the listing")
         }

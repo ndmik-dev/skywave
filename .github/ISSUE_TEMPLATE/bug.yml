@@ -1,0 +1,21 @@
+name: Bug report
+description: Something looks or sounds wrong in Skywave.
+body:
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What happened?
+      description: Include what you expected and the steps to reproduce it.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Skywave and macOS versions
+      placeholder: Skywave 1.0.0, macOS 15.5
+    validations:
+      required: true
+  - type: input
+    id: station
+    attributes:
+      label: Affected station, if relevant

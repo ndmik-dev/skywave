@@ -5,43 +5,33 @@ import SkywaveKit
 /// The panel's visual language, taken from the "Ефір" mockups.
 enum Theme {
     /// Selection, the play button, waveforms — the one accent the panel uses.
-    static let signal = Color(red: 0xD8 / 255, green: 0x44 / 255, blue: 0x2E / 255)
+    static let signal = Color(red: 0xC6 / 255, green: 0x38 / 255, blue: 0x2E / 255)
     static let onAir = Color(red: 0x37 / 255, green: 0xC2 / 255, blue: 0x6B / 255)
     static let idle = Color(red: 0xD2 / 255, green: 0xA0 / 255, blue: 0x3C / 255)
     static let offAir = Color(red: 0x8E / 255, green: 0x8E / 255, blue: 0x93 / 255)
 
-    static let width: CGFloat = 344
+    static let width: CGFloat = 356
 }
 
-/// A station's tile: its own mark where one exists, otherwise a gradient with
-/// its initial, coloured from its id so the same station always looks the same.
-///
-/// Eighteen of the twenty ship a logo. SWU FM has no site of its own — swu.fm
-/// redirects onto Rinse, and using Rinse's mark would name the wrong station —
-/// and Radio Alhara's site carries no icon at all.
 struct Artwork: View {
     let station: Station
     var size: CGFloat = 46
 
     var body: some View {
-        Group {
-            if let logo = station.logoURL, let image = NSImage(contentsOf: logo) {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                LinearGradient(
-                    colors: [shade(0.52), shade(0.34)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .overlay(
-                    Text(initial)
-                        .font(.system(size: size * 0.37, weight: .bold))
-                        .foregroundStyle(.white)
-                )
+        ZStack {
+            LinearGradient(colors: [shade(0.55), shade(0.26)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            ForEach(0..<7) { ring in
+                Circle().stroke(.white.opacity(0.17), lineWidth: 1)
+                    .frame(width: size * (0.32 + CGFloat(ring) * 0.18))
+                    .offset(x: size * 0.32, y: -size * 0.30)
             }
+            Text(initial)
+                .font(.system(size: size * 0.36, weight: .black, design: .rounded))
+                .tracking(-0.8)
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+                .padding(4)
         }
         .frame(width: size, height: size)
         .clipShape(.rect(cornerRadius: size * 0.17, style: .continuous))
@@ -49,7 +39,9 @@ struct Artwork: View {
     }
 
     private var initial: String {
-        String(station.name.first.map(String.init)?.uppercased() ?? "·")
+        let words = station.name.split(separator: " ")
+        return words.count == 1 ? String(station.name.prefix(3)).uppercased()
+            : String(words.prefix(3).compactMap(\.first)).uppercased()
     }
 
     /// Stable hue per station — `hashValue` is salted per process and would give

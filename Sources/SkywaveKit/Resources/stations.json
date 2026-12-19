@@ -12,8 +12,7 @@
       "gain": 0.562,
       "measuredLufs": -11.0,
       "favorite": true,
-      "adapterId": "1",
-      "logo": "nts-1.png"
+      "adapterId": "1"
     },
     {
       "id": "dublab",
@@ -24,32 +23,29 @@
       "gain": 0.977,
       "measuredLufs": -15.8,
       "favorite": true,
-      "adapterId": "dublab",
-      "logo": "dublab.png"
+      "adapterId": "dublab"
     },
     {
       "id": "the-lot-radio",
       "name": "The Lot Radio",
       "city": "New York",
-      "stream": "https://livepeercdn.studio/hls/85c28sa2o8wppm58/index.m3u8",
+      "stream": "https://live-test.thelotradio.com/live/vaudio/index.m3u8",
       "adapter": "hls",
       "gain": 1.0,
       "measuredLufs": -22.5,
       "favorite": true,
-      "hls": true,
-      "logo": "the-lot-radio.png"
+      "hls": true
     },
     {
       "id": "cashmere-radio",
       "name": "Cashmere Radio",
       "city": "Berlin",
-      "stream": "https://cashmereradio.out.airtime.pro/cashmereradio_a",
+      "stream": "https://cashmereradio.out.airtime.pro/cashmereradio_b",
       "adapter": "airtime",
       "gain": 0.457,
       "measuredLufs": -9.2,
       "favorite": true,
-      "adapterId": "cashmereradio",
-      "logo": "cashmere-radio.png"
+      "adapterId": "cashmereradio"
     },
     {
       "id": "rinse-fm",
@@ -59,19 +55,18 @@
       "adapter": "icy",
       "gain": 0.335,
       "measuredLufs": -6.5,
-      "favorite": true,
-      "logo": "rinse-fm.png"
+      "favorite": true
     },
     {
       "id": "somafm-drone-zone",
+      "playbackOnly": true,
       "name": "Drone Zone",
       "city": "San Francisco",
       "stream": "https://ice1.somafm.com/dronezone-256-mp3",
       "adapter": "icy",
       "gain": 0.955,
       "measuredLufs": -15.6,
-      "favorite": true,
-      "logo": "somafm-drone-zone.png"
+      "favorite": true
     },
     {
       "id": "kool-fm",
@@ -81,8 +76,7 @@
       "adapter": "icy",
       "gain": 0.403,
       "measuredLufs": -8.1,
-      "favorite": false,
-      "logo": "kool-fm.png"
+      "favorite": false
     },
     {
       "id": "swu-fm",
@@ -103,8 +97,7 @@
       "gain": 0.668,
       "measuredLufs": -12.5,
       "favorite": false,
-      "adapterId": "kioskradiobxl",
-      "logo": "kiosk-radio.png"
+      "adapterId": "kioskradiobxl"
     },
     {
       "id": "intergalactic-fm",
@@ -114,8 +107,7 @@
       "adapter": "icy",
       "gain": 1.0,
       "measuredLufs": -21.2,
-      "favorite": false,
-      "logo": "intergalactic-fm.png"
+      "favorite": false
     },
     {
       "id": "mutant-radio",
@@ -125,8 +117,7 @@
       "adapter": "icy",
       "gain": 1.0,
       "measuredLufs": -20.4,
-      "favorite": false,
-      "logo": "mutant-radio.png"
+      "favorite": false
     },
     {
       "id": "operator-radio",
@@ -136,14 +127,13 @@
       "adapter": "icy",
       "gain": 0.832,
       "measuredLufs": -14.4,
-      "favorite": false,
-      "logo": "operator-radio.png"
+      "favorite": false
     },
     {
       "id": "radio-alhara",
       "name": "Radio Alhara",
       "city": "Bethlehem",
-      "stream": "http://n02.radiojar.com/78cxy6wkxtzuv",
+      "stream": "https://stream.radioalhara.net/ra",
       "adapter": "icy",
       "gain": 0.977,
       "measuredLufs": -15.8,
@@ -157,8 +147,7 @@
       "adapter": "icy",
       "gain": 1.0,
       "measuredLufs": -20.3,
-      "favorite": false,
-      "logo": "wfmu.png"
+      "favorite": false
     },
     {
       "id": "worldwide-fm",
@@ -169,19 +158,18 @@
       "gain": 0.724,
       "measuredLufs": -13.2,
       "favorite": false,
-      "adapterId": "worldwide-fm",
-      "logo": "worldwide-fm.png"
+      "adapterId": "worldwide-fm"
     },
     {
       "id": "somafm-groove-salad",
+      "playbackOnly": true,
       "name": "Groove Salad",
       "city": "San Francisco",
       "stream": "https://ice1.somafm.com/groovesalad-256-mp3",
       "adapter": "icy",
       "gain": 0.871,
       "measuredLufs": -14.8,
-      "favorite": false,
-      "logo": "somafm-groove-salad.png"
+      "favorite": false
     },
     {
       "id": "refuge-worldwide",
@@ -192,8 +180,7 @@
       "gain": 0.525,
       "measuredLufs": -10.4,
       "favorite": false,
-      "adapterId": "s3699c5e49",
-      "logo": "refuge-worldwide.png"
+      "adapterId": "s3699c5e49"
     },
     {
       "id": "bytefm",
@@ -203,8 +190,7 @@
       "adapter": "icy",
       "gain": 1.0,
       "measuredLufs": -17.7,
-      "favorite": false,
-      "logo": "bytefm.png"
+      "favorite": false
     },
     {
       "id": "the-face-radio",
@@ -215,8 +201,7 @@
       "gain": 0.299,
       "measuredLufs": -5.5,
       "favorite": false,
-      "adapterId": "the-face-radio",
-      "logo": "the-face-radio.png"
+      "adapterId": "the-face-radio"
     },
     {
       "id": "noods-radio",
@@ -227,8 +212,7 @@
       "gain": 1.0,
       "measuredLufs": -16.5,
       "favorite": false,
-      "adapterId": "noods-radio",
-      "logo": "noods-radio.png"
+      "adapterId": "noods-radio"
     }
   ]
 }

@@ -66,6 +66,24 @@ func resilienceChecks() async {
         return reasons.value.count <= 3
     }
 
+    for stopped in [false, true] {
+        let player = Resilience(policy: .init(backoff: [.milliseconds(5)], maxAttempts: 1))
+        let events = Recorder()
+        player.onReconnect = { reason, _ in events.value.append(reason) }
+        player.noteStarted()
+        player.networkChanged(satisfied: false)
+        player.noteFailed()
+        try? await Task.sleep(for: .milliseconds(60))
+        player.noteFailed()
+        if stopped { player.noteStopped() }
+        player.networkChanged(satisfied: true)
+        try? await Task.sleep(for: .milliseconds(60))
+        Expect.suite("resilience") {
+            Expect.that(events.value == (stopped ? [.failed] : [.failed, .networkReturned]),
+                        "network recovery after exhaustion respects explicit stop = \(stopped)")
+        }
+    }
+
     await check("the watchdog fires when playback never starts") { resilience, reasons in
         resilience.noteStarted()
         try? await Task.sleep(for: .milliseconds(300))

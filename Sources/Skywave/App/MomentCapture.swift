@@ -11,6 +11,10 @@ enum MomentCapture {
             return 2
         }
 
+        guard station.supportsCapture else {
+            print("Playback only: \(station.id)")
+            return 2
+        }
         let recorder = StreamRecorder()
         recorder.start(url: station.stream)
         print("\(station.name) — holding \(Int(seconds))s")
@@ -31,7 +35,8 @@ enum MomentCapture {
                     data: held.data,
                     fileExtension: held.fileExtension,
                     station: station,
-                    title: nil
+                    title: nil,
+                    directory: URL(fileURLWithPath: ProcessInfo.processInfo.environment["SKYWAVE_CAPTURE_DIR"] ?? Moments.directory.path)
                 )
                 print(String(format: "OK %@ — %.1fs · %.2f MB · %@",
                              station.id, moment.duration,

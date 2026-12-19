@@ -10,7 +10,7 @@ enum PanelMode: String, CaseIterable, Identifiable {
 
 struct PanelView: View {
     @Bindable var state: AppState
-    @State private var mode: PanelMode = .stations
+    @State var mode: PanelMode = .stations
     /// The moments list has nothing focusable in it, so without somewhere for
     /// focus to live the panel received no key events at all there — which is
     /// why ⌘2 worked and ⌘1 did not.
@@ -38,7 +38,7 @@ struct PanelView: View {
                         .task { await state.refreshMoments() }
                 }
                 Divider()
-                Footer(state: state, mode: mode)
+                Footer(state: state)
             }
         }
         .frame(width: Theme.width)
@@ -70,61 +70,72 @@ private struct OnAir: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                if let station = state.current {
-                    Artwork(station: station)
-                } else {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(.quaternary)
-                        .frame(width: 46, height: 46)
-                        .overlay(
-                            Image(systemName: "antenna.radiowaves.left.and.right")
-                                .foregroundStyle(.secondary)
-                        )
-                }
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(state.current?.name ?? "Nothing on air")
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
-                    Text(showLine)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    if !trackLine.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    if let station = state.current {
+                        Artwork(station: station, size: 56)
+                    } else {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.title).frame(width: 52, height: 52)
+                            .foregroundStyle(Theme.signal)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 5) {
-                            if state.isPlaying {
-                                PulsingDot()
-                            }
-                            Text(trackLine)
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(.tertiary)
-                                .lineLimit(1)
+                            if state.isPlaying { PulsingDot() }
+                            Text(state.current?.name ?? "Skywave")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(showLine).font(.system(size: 16, weight: .semibold))
+                            .lineLimit(2).help(showLine)
+                        if !trackLine.isEmpty {
+                            Text(trackLine).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-
-                if state.current != nil {
+                HStack(spacing: 10) {
+                    let play = state.current == nil || state.isPaused
                     Button(action: state.togglePlayback) {
-                        Image(systemName: state.isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 12))
+                        Label(play ? "Play" : "Pause", systemImage: play ? "play.fill" : "pause.fill")
+                            .frame(width: 74, height: 26)
+                            .background(Theme.signal, in: .capsule)
                             .foregroundStyle(.white)
-                            .frame(width: 34, height: 34)
-                            .background(Theme.signal, in: .circle)
                     }
-                    .buttonStyle(.plain)
-                    .help(state.isPaused ? "Resume" : "Pause")
-                    .accessibilityLabel(state.isPaused ? "Resume" : "Pause")
+                    .help("Play or pause (⌥⌘P)")
+                    if state.current?.supportsCapture == false {
+                        Text("Playback only").foregroundStyle(.secondary)
+                    } else {
+                        Button(action: state.saveMoment) {
+                            Label(keepTitle, systemImage: state.justSaved == nil ? "bookmark" : "checkmark")
+                                .padding(.horizontal, 10).frame(height: 26)
+                                .background(.primary.opacity(0.07), in: .capsule)
+                        }
+                        .disabled(!state.canSaveMoment)
+                        .help("Save up to the last minute (⌥⌘M)")
+                        Spacer()
+                        Text("⌥⌘M").foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
+                if let message = state.momentError {
+                    Text(message).foregroundStyle(.red).font(.callout)
                 }
             }
+            .padding(12)
+            .background(.primary.opacity(0.055), in: .rect(cornerRadius: 12))
 
             ModeSwitch(mode: $mode)
                 .padding(.top, 12)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
+        .padding(.horizontal, 10)
+        .padding(.top, 10)
         .padding(.bottom, 12)
+    }
+
+    private var keepTitle: String {
+        guard let saved = state.justSaved else { return "Keep moment" }
+        return saved.duration > 0 ? "Kept \(Int(saved.duration.rounded()))s" : "Kept"
     }
 
     /// Second line: the show if the station reports one, otherwise where it is.
@@ -154,13 +165,14 @@ private struct OnAir: View {
 
 /// The live indicator: a slow pulse, since a static dot reads as decoration.
 private struct PulsingDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dim = false
 
     var body: some View {
         Circle()
             .fill(Theme.onAir)
             .frame(width: 6, height: 6)
-            .opacity(dim ? 0.3 : 1)
+            .opacity(dim && !reduceMotion ? 0.45 : 1)
             .animation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: dim)
             .onAppear { dim = true }
     }
@@ -196,83 +208,35 @@ private struct StateNote: View {
 
 private struct Footer: View {
     @Bindable var state: AppState
-    let mode: PanelMode
-    @State private var startsAtLogin = false
-
-    /// Saving from a global hotkey is invisible otherwise — the panel may not
-    /// even be open when it happens.
-    private var keepTitle: String {
-        guard let saved = state.justSaved else { return "Keep this moment" }
-        return saved.duration > 0
-            ? "Kept \(Int(saved.duration.rounded()))s"
-            : "Kept"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let message = state.momentError {
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.signal)
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 3)
-            }
-            // Keeping a moment acts on what is playing, which the moments list
-            // is not about — it would only ever be a dead row there.
-            if mode == .stations {
-                Button(action: state.saveMoment) {
-                    FooterRow(
-                        icon: state.justSaved == nil ? "bookmark" : "checkmark",
-                        title: keepTitle,
-                        key: state.justSaved == nil ? "⌥⌘M" : "",
-                        enabled: state.canSaveMoment
-                    )
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button(action: state.cycleSleepTimer) { SleepRow(state: state) }
+                    .buttonStyle(.plain)
+                Menu {
+                    Toggle("Start at login", isOn: Binding(
+                        get: { state.startsAtLogin },
+                        set: { state.setStartsAtLogin($0) }
+                    ))
+                    Divider()
+                    Text("Play or pause    ⌥⌘P")
+                    Text("Keep moment    ⌥⌘M")
+                    Text("Stations    ⌘1")
+                    Text("Moments    ⌘2")
+                    Divider()
+                    Button("Quit Skywave") { NSApplication.shared.terminate(nil) }
+                } label: {
+                    Image(systemName: "gearshape")
                 }
-                .buttonStyle(.plain)
-                .disabled(!state.canSaveMoment)
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .fixedSize().accessibilityLabel("Settings and shortcuts")
             }
-            Button(action: state.cycleSleepTimer) {
-                SleepRow(state: state)
-            }
-            .buttonStyle(.plain)
-            Button {
-                startsAtLogin.toggle()
-            } label: {
-                FooterRow(
-                    icon: startsAtLogin ? "checkmark.square.fill" : "square",
-                    title: "Start at login",
-                    key: "",
-                    enabled: true
-                )
-            }
-            .buttonStyle(.plain)
-            if let message = state.loginItemError {
-                Text(message)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.signal)
-                    .padding(.horizontal, 6)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                FooterRow(icon: "power", title: "Quit Skywave", key: "", enabled: true)
-            }
-            .buttonStyle(.plain)
+            if let error = state.loginItemError { Text(error).font(.caption).foregroundStyle(.red) }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        // Read once on appear, since the system owns the real value.
-        .onAppear { startsAtLogin = state.startsAtLogin }
-        .onChange(of: startsAtLogin) { _, enabled in
-            state.setStartsAtLogin(enabled)
-            startsAtLogin = state.startsAtLogin
-        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
     }
 }
 
-/// Both footer rows share this exactly, so their icons and text line up by
-/// construction rather than by tuning.
 private struct FooterRow: View {
     let icon: String
     let title: String
@@ -333,6 +297,7 @@ private struct ModeSwitch: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(2)

@@ -1,7 +1,7 @@
 # Skywave — macOS menubar радіоплеєр
 
 Нативний SwiftUI `MenuBarExtra`-плеєр для 20 незалежних інтернет-радіостанцій.
-Особистий інструмент, не продукт.
+Продукт і дизайн описані в PRODUCT.md та DESIGN.md.
 
 ## Чому не просто клієнт NTS
 
@@ -88,7 +88,7 @@ nts        GET https://www.nts.live/api/v2/live
            → results[].now.broadcast_title  (треклісти платні, за Supporter)
 
 icy        метаданих через AVPlayerItem.timedMetadata, окремого запиту немає
-hls        The Lot Radio, Livepeer — AVPlayer грає нативно
+hls        The Lot Radio, audio-only HLS — AVPlayer грає нативно
 ```
 
 ## Що з'ясувалося на реальних відповідях — 2026-09-01
@@ -118,8 +118,16 @@ hls        The Lot Radio, Livepeer — AVPlayer грає нативно
   User-Agent; підсунути заголовки через `AVURLAssetHTTPHeaderFieldsKey` не допомогло.
   У SomaFM є власний JSON API — сьомий адаптер, якщо колись знадобиться.
 
-Три станції ще на `http://` (Intergalactic FM, Radio Alhara, ByteFM), тож в
-Info.plist прописані поіменні винятки ATS.
+## Моменти — виміряно 2026-12-20
+
+Запис працює на **17 із 20** станцій, формат кожного кліпу підтверджено `ffprobe`.
+The Lot Radio — HLS, сегменти не зберігаються. Drone Zone і Groove Salad не віддали
+рекордеру аудіо, тож у каталозі мають `playbackOnly: true`. Cashmere переведено на
+`cashmereradio_b`: `_a` віддає Ogg, який не лягає у файл `.mp3`.
+
+Логотипів станцій у бандлі немає: чужі знаки замінено власними монограмами.
+
+Усі адреси каталогу використовують HTTPS. Перевірка зібраної апки на всіх станціях — `./Scripts/check-streams.sh`.
 
 ## Порядок сесій
 

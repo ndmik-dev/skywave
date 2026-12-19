@@ -39,6 +39,12 @@ enum Main {
                 : 20
             exit(MainActor.assumeIsolated { MomentCapture.run(stationId: id, seconds: seconds) })
         }
+        #if DEBUG
+        if CommandLine.arguments.contains("--screenshots") {
+            MainActor.assumeIsolated { PanelShots.render() }
+            exit(0)
+        }
+        #endif
         SkywaveApp.main()
     }
 }

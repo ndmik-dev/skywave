@@ -33,6 +33,8 @@ func catalogChecks() {
         Expect.equal(catalog.favorites.count, 6, "favorite count")
         Expect.equal(catalog.loudnessTargetLufs, -16.0, "loudness target")
 
+        Expect.equal(Set(catalog.stations.filter { !$0.supportsCapture }.map(\.id)),
+                     ["the-lot-radio", "somafm-drone-zone", "somafm-groove-salad"], "playback-only streams")
         let counts = catalog.stations.reduce(into: [AdapterKind: Int]()) {
             $0[$1.adapter, default: 0] += 1
         }
@@ -48,11 +50,8 @@ func catalogChecks() {
         }
         Expect.equal(Set(catalog.stations.map(\.id)).count, catalog.stations.count, "unique ids")
 
-        // Eighteen stations ship a mark; the other two fall back to a letter.
-        let withLogos = catalog.stations.filter { $0.logo != nil }
-        Expect.equal(withLogos.count, 18, "stations with a logo")
-        for station in withLogos {
-            Expect.that(station.logoURL != nil, "\(station.id): logo file missing from the bundle")
+        for station in catalog.stations {
+            Expect.that(station.stream.scheme == "https", "\(station.id) requires HTTPS")
         }
     }
 }

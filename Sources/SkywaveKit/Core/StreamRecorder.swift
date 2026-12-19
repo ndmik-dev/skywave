@@ -35,12 +35,15 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
     }
 
     public func start(url: URL) {
-        stop()
-        lock.withLock { wanted = url }
-        connect(to: url)
+        lock.withLock {
+            guard wanted != url else { return }
+            stopLocked()
+            wanted = url
+            connectLocked(to: url)
+        }
     }
 
-    private func connect(to url: URL) {
+    private func connectLocked(to url: URL) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 20
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -49,40 +52,39 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
         // No `Icy-MetaData` header: metadata would be interleaved into the audio
         // and corrupt anything saved from it.
         let task = session.dataTask(with: URLRequest(url: url))
-        lock.withLock {
-            self.session = session
-            self.task = task
-        }
+        self.session = session
+        self.task = task
         task.resume()
     }
 
     public func stop() {
+        lock.withLock { stopLocked() }
+    }
+
+    private func stopLocked() {
         retry?.cancel()
         retry = nil
-        let (task, session) = lock.withLock {
-            defer {
-                self.task = nil
-                self.session = nil
-                self.wanted = nil
-                chunks.removeAll()
-            }
-            return (self.task, self.session)
-        }
-        task?.cancel()
         session?.invalidateAndCancel()
+        session = nil
+        task = nil
+        wanted = nil
+        contentType = ""
+        chunks.removeAll()
     }
 
     /// The capture connection is separate from the player's, so it can die on
     /// its own while playback carries on — and then a moment would quietly hold
     /// nothing but stale audio. Reconnects until told to stop.
-    private func reconnect() {
-        guard let url = lock.withLock({ wanted }) else { return }
+    private func reconnectLocked() {
+        guard let url = wanted else { return }
         retry?.cancel()
         retry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, let self,
-                  self.lock.withLock({ self.wanted }) == url else { return }
-            self.connect(to: url)
+            guard let self else { return }
+            self.lock.withLock {
+                guard !Task.isCancelled, self.wanted == url, self.task == nil else { return }
+                self.connectLocked(to: url)
+            }
         }
     }
 
@@ -162,8 +164,14 @@ extension StreamRecorder: URLSessionDataDelegate {
     ) {
         let type = (response as? HTTPURLResponse)?
             .value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-        lock.withLock { contentType = type }
-        completionHandler(.allow)
+        let accepted = lock.withLock {
+            guard task === dataTask, let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode) else { return false }
+            if contentType != type { chunks.removeAll() }
+            contentType = type
+            return true
+        }
+        completionHandler(accepted ? .allow : .cancel)
     }
 
     public func urlSession(
@@ -172,6 +180,7 @@ extension StreamRecorder: URLSessionDataDelegate {
         didReceive data: Data
     ) {
         lock.withLock {
+            guard task === dataTask else { return }
             chunks.append((ContinuousClock.now, data))
             trimLocked()
         }
@@ -185,7 +194,13 @@ extension StreamRecorder: URLSessionDataDelegate {
         // An endless stream only ends by failing, so any completion while the
         // recorder is still wanted means the connection dropped. Held audio is
         // kept: a gap is better than losing the last minute entirely.
-        reconnect()
+        lock.withLock {
+            guard self.task === task else { return }
+            self.task = nil
+            self.session = nil
+            session.finishTasksAndInvalidate()
+            reconnectLocked()
+        }
     }
 }
 

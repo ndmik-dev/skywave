@@ -10,6 +10,14 @@ public struct Moment: Sendable, Identifiable, Hashable {
     public let title: String?
     public let capturedAt: Date
     public let duration: TimeInterval
+
+    package init(url: URL, stationName: String, title: String?, capturedAt: Date, duration: TimeInterval) {
+        self.url = url
+        self.stationName = stationName
+        self.title = title
+        self.capturedAt = capturedAt
+        self.duration = duration
+    }
 }
 
 public enum MomentError: Error, Sendable {
@@ -35,14 +43,15 @@ public enum Moments {
         fileExtension: String,
         station: Station,
         title: String?,
-        capturedAt: Date = Date()
+        capturedAt: Date = Date(),
+        directory: URL = Moments.directory
     ) async throws -> Moment {
         guard !data.isEmpty else { throw MomentError.nothingCaptured }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let name = filename(station: station, title: title, at: capturedAt) + "." + fileExtension
         let url = directory.appending(path: name)
-        try data.write(to: url)
+        try data.write(to: url, options: .withoutOverwriting)
 
         return Moment(
             url: url,
@@ -61,7 +70,7 @@ public enum Moments {
         return seconds.isFinite && seconds > 0 ? seconds : 0
     }
 
-    public static func saved() async -> [Moment] {
+    public static func saved(directory: URL = Moments.directory) async -> [Moment] {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.creationDateKey],

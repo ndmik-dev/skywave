@@ -73,7 +73,7 @@ struct StationList: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.tertiary)
                 .font(.callout)
-            TextField("Search", text: $query)
+            TextField("Search stations, cities or shows", text: $query)
                 .textFieldStyle(.plain)
                 .focused($searchFocused)
                 // The field consumes arrows for its own insertion point, so it
@@ -224,11 +224,9 @@ private struct StationRow: View {
         return playing.show ?? playing.track
     }
 
-    /// Red keeps meaning "playing", dimmed while paused so it does not claim
-    /// sound that is not there.
     private var background: Color {
-        guard isCurrent else { return isSelected ? .primary.opacity(0.09) : .clear }
-        return state.isPaused ? Theme.signal.opacity(0.45) : Theme.signal
+        if isSelected { return .primary.opacity(0.11) }
+        return isCurrent ? Theme.signal.opacity(0.09) : .clear
     }
 
     private var accessibilityDescription: String {
@@ -244,40 +242,43 @@ private struct StationRow: View {
             state.toggle(station)
         } label: {
             HStack(spacing: 9) {
-                StatusDot(
-                    playing: state.onAir[station.id],
-                    unreachable: state.isUnreachable(station)
-                )
+                Group {
+                    if isCurrent {
+                        Image(systemName: state.isPaused ? "pause.fill" : "waveform")
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.signal)
+                    } else {
+                        StatusDot(playing: state.onAir[station.id], unreachable: state.isUnreachable(station))
+                    }
+                }.frame(width: 13)
                 Text(station.name)
                     .font(.system(size: 13, weight: isCurrent ? .semibold : .medium))
                     .fixedSize()
                 Spacer(minLength: 8)
-                if let show {
-                    Text(show)
+                Group {
+                    Text(isCurrent && !state.isUnreachable(station) ? station.city : (show ?? station.city))
                         .font(.system(size: 12))
-                        .foregroundStyle(isCurrent ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
-            .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(.primary)
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
             .frame(minHeight: 30)
             .contentShape(.rect)
             .background(background, in: .rect(cornerRadius: 6))
-            // The cursor used to disappear when it reached the playing station,
-            // because red simply won. An outline says both things at once.
             .overlay {
                 if isSelected, isCurrent {
                     RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
+                        .strokeBorder(.primary.opacity(0.55), lineWidth: 1.5)
                 }
             }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
+        .help(show ?? station.city)
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
         .onHover(perform: onHover)
         .contextMenu {

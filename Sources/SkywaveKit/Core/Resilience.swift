@@ -58,6 +58,7 @@ public final class Resilience {
     private let policy: Policy
 
     /// True between a play request and an explicit stop.
+    private var waitingForNetwork = false
     private var isWanted = false
     private var isPlaying = false
     private var attempt = 0
@@ -107,12 +108,14 @@ public final class Resilience {
 
     /// A station was requested. Reconnects are armed from here until `noteStopped`.
     public func noteStarted() {
+        waitingForNetwork = false
         isWanted = true
         isPlaying = false
         notPlayingSince = ContinuousClock.now
     }
 
     public func notePlaying() {
+        waitingForNetwork = false
         isPlaying = true
         notPlayingSince = nil
         // Playback is proven, so the next failure starts from the shortest delay.
@@ -130,6 +133,7 @@ public final class Resilience {
     public func noteFailed() { reconnect(.failed) }
 
     public func noteStopped() {
+        waitingForNetwork = false
         isWanted = false
         isPlaying = false
         notPlayingSince = nil
@@ -140,10 +144,15 @@ public final class Resilience {
 
     // MARK: - Triggers
 
-    private func networkChanged(satisfied: Bool) {
+    public func networkChanged(satisfied: Bool) {
         defer { wasNetworkSatisfied = satisfied }
         // Only the return matters; the loss already shows up as a stall.
         guard satisfied, !wasNetworkSatisfied else { return }
+        if waitingForNetwork {
+            waitingForNetwork = false
+            attempt = 0
+            isWanted = true
+        }
         reconnect(.networkReturned)
     }
 
@@ -162,6 +171,7 @@ public final class Resilience {
         guard attempt < policy.maxAttempts else {
             // Stop asking. The caller decides what to tell the user; hammering a
             // dead host forever helps nobody.
+            waitingForNetwork = true
             isWanted = false
             notPlayingSince = nil
             onGaveUp?()
