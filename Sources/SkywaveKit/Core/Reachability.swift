@@ -25,9 +25,4 @@ public struct Reachability {
         heard[station.id] = date
         defaults.set(heard.mapValues(\.timeIntervalSinceReferenceDate), forKey: Self.key)
     }
-
-    /// How long a station has been silent, for the panel to put into words.
-    public func silence(_ station: Station, now: Date = Date()) -> TimeInterval? {
-        lastHeard(station).map { now.timeIntervalSince($0) }
-    }
 }

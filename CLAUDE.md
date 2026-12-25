@@ -129,25 +129,14 @@ The Lot Radio — HLS, сегменти не зберігаються. Drone Zon
 
 Усі адреси каталогу використовують HTTPS. Перевірка зібраної апки на всіх станціях — `./Scripts/check-streams.sh`.
 
-## Порядок сесій
-
-0. **AVPlayer + Icecast**, дві захардкоджені станції (NTS, SomaFM Drone Zone).
-   Критерій: 30–40 хв безперервної гри без `AVPlayerItemPlaybackStalled`.
-1–2. `Catalog` читає JSON · три HTTP-адаптери · ICY · список станцій у панелі.
-3. Система: `MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`, глобальний хоткей, `SMAppService`.
-4. Стійкість: `NSWorkspace.didWakeNotification`, `NWPathMonitor`, автоповтор при застої.
-   **Після цієї сесії апка стає постійною**, а не демкою.
-5. Моменти: кільцевий буфер 60 с, збереження, список.
-6+. Режим «Ефіри», сповіщення, таймер сну, ShazamKit.
-
 ## Структура
 
 ```
 App/       SkywaveApp.swift · AppState.swift
-Core/      Player · Resilience · RingBuffer · Catalog
+Core/      StreamPlayer · Resilience · StreamRecorder (буфер 60 с) · Moments · Catalog
 Adapters/  NowPlaying(протокол) · Icy · Airtime · Radiocult · RadioCo · NTS
-UI/        PanelView · StationList · OnAirBoard · MomentsList
-System/    NowPlayingCenter · Hotkeys
+UI/        PanelView · StationList · MomentsList · MomentWaveform · Theme
+System/    NowPlayingCenter · Hotkeys · Notifications · LoginItem
 Resources/ stations.json
 ```
 

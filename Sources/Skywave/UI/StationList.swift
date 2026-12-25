@@ -232,7 +232,7 @@ private struct StationRow: View {
     private var accessibilityDescription: String {
         var parts = [station.name]
         if let show { parts.append(show) }
-        if isCurrent { parts.append(state.isPaused ? "paused" : "playing") }
+        if isCurrent, !state.isUnreachable(station) { parts.append(state.isPaused ? "paused" : "playing") }
         if state.isFavourite(station) { parts.append("favourite") }
         return parts.joined(separator: ", ")
     }
@@ -243,7 +243,7 @@ private struct StationRow: View {
         } label: {
             HStack(spacing: 9) {
                 Group {
-                    if isCurrent {
+                    if isCurrent, !state.isUnreachable(station) {
                         Image(systemName: state.isPaused ? "pause.fill" : "waveform")
                             .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.signal)
                     } else {

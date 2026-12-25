@@ -7,8 +7,6 @@ import Carbon.HIToolbox
 /// which would need Accessibility permission for something this small.
 @MainActor
 final class Hotkeys {
-    private var handler: EventHandlerRef?
-    private var registered: [EventHotKeyRef] = []
     /// Keyed by the hotkey id carried in the Carbon event.
     private static var actions: [UInt32: () -> Void] = [:]
 
@@ -32,7 +30,7 @@ final class Hotkeys {
             let which = id.id
             DispatchQueue.main.async { Hotkeys.actions[which]?() }
             return noErr
-        }, 1, &type, nil, &handler)
+        }, 1, &type, nil, nil)
 
         add(key: UInt32(kVK_ANSI_P), id: 1)
         add(key: UInt32(kVK_ANSI_M), id: 2)
@@ -40,24 +38,13 @@ final class Hotkeys {
 
     private func add(key: UInt32, id: UInt32) {
         var reference: EventHotKeyRef?
-        guard RegisterEventHotKey(
+        RegisterEventHotKey(
             key,
             UInt32(optionKey | cmdKey),
             EventHotKeyID(signature: Self.signature, id: id),
             GetApplicationEventTarget(),
             0,
             &reference
-        ) == noErr, let reference else { return }
-        registered.append(reference)
-    }
-
-    /// Not a `deinit`: the Carbon handles are non-Sendable, and the hotkey lives
-    /// as long as the app does anyway.
-    func unregister() {
-        registered.forEach { UnregisterEventHotKey($0) }
-        registered.removeAll()
-        if let handler { RemoveEventHandler(handler) }
-        handler = nil
-        Self.actions = [:]
+        )
     }
 }

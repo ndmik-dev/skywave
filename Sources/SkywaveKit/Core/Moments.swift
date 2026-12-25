@@ -49,9 +49,8 @@ public enum Moments {
         guard !data.isEmpty else { throw MomentError.nothingCaptured }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let name = filename(station: station, title: title, at: capturedAt) + "." + fileExtension
-        let url = directory.appending(path: name)
-        try data.write(to: url, options: .withoutOverwriting)
+        let stem = stem(station: station, title: title, at: capturedAt)
+        let url = try write(data, stem: stem, fileExtension: fileExtension, in: directory)
 
         return Moment(
             url: url,
@@ -95,7 +94,38 @@ public enum Moments {
         return formatter
     }()
 
-    private static func filename(station: Station, title: String?, at date: Date) -> String {
+    /// The longest name macOS accepts for a file, in UTF-8 bytes.
+    private static let longestName = 255
+
+    /// Two moments kept within a second share a stem, so a taken name moves on to
+    /// the next number instead of losing the clip.
+    private static func write(
+        _ data: Data, stem: String, fileExtension: String, in directory: URL
+    ) throws -> URL {
+        var number = 1
+        while true {
+            let url = directory.appending(path: filename(stem: stem, number: number, fileExtension: fileExtension))
+            do {
+                try data.write(to: url, options: .withoutOverwriting)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                number += 1
+            }
+        }
+    }
+
+    /// Shortens the stem by whole characters, never the number or the extension.
+    package static func filename(stem: String, number: Int, fileExtension: String) -> String {
+        let ending = (number > 1 ? " (\(number))" : "") + "." + fileExtension
+        var room = longestName - ending.utf8.count
+        let kept = stem.prefix { character in
+            room -= character.utf8.count
+            return room >= 0
+        }
+        return kept.trimmingCharacters(in: .whitespaces) + ending
+    }
+
+    private static func stem(station: Station, title: String?, at date: Date) -> String {
         let parts = [stamp.string(from: date), station.name, title].compactMap { $0 }
         return sanitised(parts.joined(separator: " — "))
     }
@@ -109,7 +139,8 @@ public enum Moments {
         let attributes = try? url.resourceValues(forKeys: [.creationDateKey])
         return Moment(
             url: url,
-            stationName: parts[1],
+            // With no title, a collision number lands on the station name.
+            stationName: parts[1].replacing(/\ \(\d+\)$/, with: ""),
             title: parts.count > 2 ? parts[2...].joined(separator: " — ") : nil,
             capturedAt: attributes?.creationDate ?? date,
             duration: await duration(of: url)

@@ -3,24 +3,31 @@ import Foundation
 
 /// Thin AVPlayer wrapper for a single live stream.
 ///
-/// Deliberately does not retry, reconnect or hide anything: Phase 0 needs to see
-/// AVPlayer's raw behaviour on an endless Icecast body with no `Content-Length`.
-/// Resilience lands in a later session.
+/// Deliberately does not retry, reconnect or hide anything: it reports AVPlayer's
+/// raw behaviour, and `Resilience` decides what to do about it.
 @MainActor
 public final class StreamPlayer {
-    public nonisolated let events: AsyncStream<PlayerEvent>
-    private nonisolated let emit: AsyncStream<PlayerEvent>.Continuation
+    public nonisolated let events: AsyncStream<PlayerSignal>
+    private nonisolated let emit: AsyncStream<PlayerSignal>.Continuation
 
     private let player = AVPlayer()
-    private var item: AVPlayerItem?
+    package private(set) var item: AVPlayerItem?
+    /// Bumped by every `play` and `stop`, so what an earlier item left queued in
+    /// `events` can be told from what the current one reports.
+    private var generation = 0
     private var metadataOutput: AVPlayerItemMetadataOutput?
     private var metadataDelegate: MetadataDelegate?
     private var observations: [NSKeyValueObservation] = []
     private var notificationTasks: [Task<Void, Never>] = []
 
-
     public init() {
         (events, emit) = AsyncStream.makeStream(bufferingPolicy: .unbounded)
+    }
+
+    /// Whether the signal is about what is playing now. Ask when handling it,
+    /// not when it is queued.
+    public func isCurrent(_ signal: PlayerSignal) -> Bool {
+        signal.generation == generation
     }
 
     /// - Parameters:
@@ -35,15 +42,18 @@ public final class StreamPlayer {
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
         self.item = item
+        let send: @Sendable (PlayerEvent) -> Void = { [emit, generation] event in
+            emit.yield(PlayerSignal(event: event, generation: generation))
+        }
 
         let output = AVPlayerItemMetadataOutput(identifiers: nil)
-        let delegate = MetadataDelegate { [emit] title in emit.yield(.metadata(title)) }
+        let delegate = MetadataDelegate { title in send(.metadata(title)) }
         output.setDelegate(delegate, queue: .main)
         item.add(output)
         metadataOutput = output
         metadataDelegate = delegate
 
-        observe(item: item)
+        observe(item: item, send: send)
         player.replaceCurrentItem(with: item)
         player.volume = gain
         player.isMuted = muted
@@ -69,6 +79,7 @@ public final class StreamPlayer {
     }
 
     public func stop() {
+        generation += 1
         notificationTasks.forEach { $0.cancel() }
         notificationTasks.removeAll()
         observations.removeAll()
@@ -100,31 +111,34 @@ public final class StreamPlayer {
 
     // MARK: - Observation
 
-    private func observe(item: AVPlayerItem) {
-        observations.append(player.observe(\.timeControlStatus, options: [.new]) { [emit] player, _ in
-            emit.yield(.timeControl(.init(player.timeControlStatus.rawValue)))
+    private func observe(item: AVPlayerItem, send: @escaping @Sendable (PlayerEvent) -> Void) {
+        observations.append(player.observe(\.timeControlStatus, options: [.new]) { player, _ in
+            send(.timeControl(.init(player.timeControlStatus.rawValue)))
         })
-        observations.append(item.observe(\.status, options: [.new]) { [emit] item, _ in
+        observations.append(item.observe(\.status, options: [.new]) { item, _ in
             let status: PlayerEvent.ItemStatus = switch item.status {
             case .readyToPlay: .readyToPlay
             case .failed: .failed
             default: .unknown
             }
-            emit.yield(.itemStatus(status))
+            send(.itemStatus(status))
             if case .failed = status, let error = item.error {
-                emit.yield(.failedToPlayToEnd(error.localizedDescription))
+                send(.failedToPlayToEnd(error.localizedDescription))
             }
         })
 
-        watch(.AVPlayerItemPlaybackStalled, on: item) { [emit] _ in emit.yield(.stalled) }
-        watch(.AVPlayerItemFailedToPlayToEndTime, on: item) { [emit] note in
+        watch(.AVPlayerItemPlaybackStalled, on: item) { _ in send(.stalled) }
+        // A live stream has no end: this is the server closing the connection,
+        // after which AVPlayer only pauses.
+        watch(.AVPlayerItemDidPlayToEndTime, on: item) { _ in send(.ended) }
+        watch(.AVPlayerItemFailedToPlayToEndTime, on: item) { note in
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-            emit.yield(.failedToPlayToEnd(error?.localizedDescription ?? "unknown"))
+            send(.failedToPlayToEnd(error?.localizedDescription ?? "unknown"))
         }
-        watch(.AVPlayerItemNewErrorLogEntry, on: item) { [emit] note in
+        watch(.AVPlayerItemNewErrorLogEntry, on: item) { note in
             guard let item = note.object as? AVPlayerItem,
                   let entry = item.errorLog()?.events.last else { return }
-            emit.yield(.errorLog("\(entry.errorStatusCode) \(entry.errorComment ?? "")"))
+            send(.errorLog("\(entry.errorStatusCode) \(entry.errorComment ?? "")"))
         }
     }
 
@@ -146,6 +160,7 @@ public final class StreamPlayer {
 /// are matched by identifier rather than taken as they come.
 private final class MetadataDelegate: NSObject, AVPlayerItemMetadataOutputPushDelegate {
     private static let streamTitle = AVMetadataIdentifier("icy/StreamTitle")
+    private static let streamURL = AVMetadataIdentifier("icy/StreamUrl")
 
     private let onTitle: @Sendable (String) -> Void
 
@@ -159,13 +174,15 @@ private final class MetadataDelegate: NSObject, AVPlayerItemMetadataOutputPushDe
         from track: AVPlayerItemTrack?
     ) {
         for group in groups {
-            for item in group.items {
-                let isTitle = item.identifier == Self.streamTitle
-                    || item.commonKey == .commonKeyTitle
-                guard isTitle,
-                      let value = item.value(forKey: "stringValue") as? String,
-                      !value.isEmpty else { continue }
-                onTitle(value)
+            let titles = group.items
+                .filter { $0.identifier == Self.streamTitle || $0.commonKey == .commonKeyTitle }
+                .compactMap { $0.value(forKey: "stringValue") as? String }
+                .filter { !$0.isEmpty }
+            titles.forEach(onTitle)
+            // AVPlayer drops an empty StreamTitle, so the station clearing it shows
+            // up as an ICY update without one: no items, or only the StreamUrl.
+            if titles.isEmpty, group.items.allSatisfy({ $0.identifier == Self.streamURL }) {
+                onTitle("")
             }
         }
     }

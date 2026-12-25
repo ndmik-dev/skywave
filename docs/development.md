@@ -32,7 +32,7 @@ The adapters and what each one can tell you:
 |---|---|---|
 | `airtime` | `<id>.airtime.pro/api/live-info-v2` | show and track |
 | `radiocult` | `api.radiocult.fm/api/station/<id>/schedule/live` | show, or off air |
-| `radioco` | `public.radio.co/stations/<id>/status` | current title |
+| `radioco` | `public.radio.co/stations/<id>/status` | track, or off air |
 | `nts` | `nts.live/api/v2/live` | show |
 | `icy` | nothing — reads the `StreamTitle` the stream itself carries | track, on most stations |
 | `hls` | nothing | — |
@@ -53,7 +53,7 @@ The installed app doubles as a diagnostic tool. These run the real bundle, with 
 Run the offline suite before the optional network checks.
 
 ```bash
-swift run Checks          # catalog, adapters, text handling, resilience, moments
+swift run Checks          # catalog, adapters, text handling, resilience, recorder, moments
 swift run Checks --live   # also polls every station that has an API
 ./Scripts/check-streams.sh # verify muted playback starts for each station (Python 3)
 ```
@@ -82,6 +82,6 @@ Sources/
 Scripts/bundle.sh     builds the .app; --install puts it in /Applications
 ```
 
-Decisions, verified facts about every API, and the plan live in [`CLAUDE.md`](../CLAUDE.md).
+Decisions and verified facts about every API live in [`CLAUDE.md`](../CLAUDE.md).
 
 Regenerate sample screenshots with `swift run Skywave --screenshots` from the repo root.

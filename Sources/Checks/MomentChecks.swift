@@ -20,6 +20,8 @@ func momentChecks() async {
         Expect.that(recorder.snapshot() == nil, "discard data arriving after stop")
     }
 
+    await clipNameChecks(station: station)
+
     // Not real audio: this exercises naming, listing and deletion, not decoding.
     let payload = Data(repeating: 0x55, count: 4096)
     let title = "Check — Round / Trip"
@@ -56,5 +58,47 @@ func momentChecks() async {
         }
     } catch {
         Expect.suite("moments") { Expect.that(false, "round trip threw \(error)") }
+    }
+}
+
+@MainActor
+private func clipNameChecks(station: Station) async {
+    Expect.suite("clip names") {
+        let long = Moments.filename(stem: String(repeating: "a", count: 300), number: 1, fileExtension: "mp3")
+        Expect.equal(long, String(repeating: "a", count: 251) + ".mp3", "cut to 255 bytes")
+        // Many bytes each, so the limit falls inside one.
+        let astronaut = "👩🏽‍🚀"
+        let emoji = Moments.filename(stem: "x" + String(repeating: astronaut, count: 60), number: 12, fileExtension: "aac")
+        Expect.that(emoji.utf8.count <= 255 && emoji.hasSuffix(" (12).aac"), "number and extension survive the cut")
+        Expect.that(emoji.dropFirst().dropLast(9).allSatisfy { String($0) == astronaut }, "no character is split")
+        Expect.equal(Moments.filename(stem: "short", number: 1, fileExtension: "mp3"), "short.mp3", "short names untouched")
+    }
+
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let now = Date()
+    do {
+        for title in [String(repeating: "й", count: 300), nil] {
+            var kept: [Moment] = []
+            for byte in UInt8(1)...3 {
+                kept.append(try await Moments.save(
+                    data: Data(repeating: byte, count: 64), fileExtension: "mp3", station: station,
+                    title: title, capturedAt: now, directory: folder
+                ))
+            }
+            let label = title == nil ? "untitled" : "300-character title"
+            let contents = try kept.map { try Data(contentsOf: $0.url).first }
+            Expect.suite("clip names") {
+                Expect.equal(Set(kept.map(\.id)).count, 3, "\(label): same second, separate files")
+                Expect.equal(contents, [1, 2, 3], "\(label): none overwritten")
+            }
+        }
+        let listed = await Moments.saved(directory: folder)
+        Expect.suite("clip names") {
+            Expect.equal(listed.count, 6, "all listed")
+            Expect.equal(Set(listed.map(\.stationName)), [station.name], "the number stays out of the station name")
+        }
+    } catch {
+        Expect.suite("clip names") { Expect.that(false, "saving threw \(error)") }
     }
 }

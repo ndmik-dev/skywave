@@ -1,7 +1,7 @@
 import Foundation
 
 /// What is on air right now. Which fields are filled depends on the adapter:
-/// only Airtime and Radio.co report a track alongside the show.
+/// only Airtime reports a track alongside the show, and Radio.co a track alone.
 public struct NowPlaying: Sendable, Equatable {
     public var show: String?
     public var track: String?

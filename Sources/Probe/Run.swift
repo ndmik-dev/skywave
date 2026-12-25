@@ -21,14 +21,14 @@ final class Run {
         self.options = options
     }
 
-    /// - Returns: `true` when the run meets the Phase 0 pass criterion.
+    /// - Returns: `true` when the run meets the pass criterion.
     func execute() async -> Bool {
         let station = options.station
         log("station  \(station.name) <\(station.url.absoluteString)>")
         log("duration \(Int(options.minutes)) min · gain \(station.gain)\(options.muted ? " · muted" : "")")
 
         let events = Task { [player] in
-            for await event in player.events { self.record(event) }
+            for await signal in player.events { self.record(signal.event) }
         }
         let heartbeat = Task { await self.heartbeatLoop() }
 
@@ -47,6 +47,8 @@ final class Run {
             stalls += 1
         case .failedToPlayToEnd(let message):
             failures.append(message)
+        case .ended:
+            failures.append("stream ended")
         case .errorLog:
             errorLogEntries += 1
         case .metadata(let title):

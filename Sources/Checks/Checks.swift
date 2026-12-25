@@ -13,12 +13,16 @@ struct Checks {
             catalogChecks()
             cleanupChecks()
             icyChecks()
+            adapterChecks()
+            toggleChecks()
             favouriteChecks()
             countdownChecks()
             reachabilityChecks()
             playLogChecks()
         }
         await resilienceChecks()
+        await playerChecks()
+        await recorderChecks()
         await momentChecks()
         if live { await liveAdapterChecks() }
         exit(await MainActor.run { Expect.report() })

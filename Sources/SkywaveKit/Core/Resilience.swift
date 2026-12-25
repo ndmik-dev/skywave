@@ -22,8 +22,8 @@ public enum ReconnectReason: String, Sendable {
 /// It holds no player of its own — it only observes and signals.
 @MainActor
 public final class Resilience {
-    /// Called with the reason and how many attempts have failed in a row since
-    /// playback was last confirmed.
+    /// Called with the reason and how many attempts have been made in a row since
+    /// playback last held.
     public var onReconnect: ((ReconnectReason, Int) -> Void)?
     /// Called once when retrying is abandoned. Without this the panel says
     /// "reconnecting" forever, which is indistinguishable from a slow station.
@@ -31,7 +31,7 @@ public final class Resilience {
 
     /// Injectable so the checks can exercise the same logic in milliseconds.
     public struct Policy: Sendable {
-        /// Rises while reconnects keep failing, resets once playback is confirmed.
+        /// Rises while reconnects keep failing, resets once playback has held.
         public var backoff: [Duration]
         /// How long playback may stay stopped, while a station is selected,
         /// before the watchdog treats it as stuck.
@@ -41,33 +41,43 @@ public final class Resilience {
         /// is about a minute and a half of trying, which separates a station
         /// having a bad moment from one that is gone.
         public var maxAttempts: Int
+        /// How long playback has to hold before the backoff and the attempts start
+        /// over. A server that sends a moment of audio and hangs up would
+        /// otherwise be redialled forever.
+        public var stablePlayback: Duration
 
         public init(
             backoff: [Duration] = [.seconds(2), .seconds(5), .seconds(10), .seconds(20), .seconds(30)],
             watchdogGrace: Duration = .seconds(25),
             watchdogPoll: Duration = .seconds(5),
-            maxAttempts: Int = 6
+            maxAttempts: Int = 6,
+            stablePlayback: Duration = .seconds(10)
         ) {
             self.backoff = backoff
             self.watchdogGrace = watchdogGrace
             self.watchdogPoll = watchdogPoll
             self.maxAttempts = maxAttempts
+            self.stablePlayback = stablePlayback
         }
     }
 
     private let policy: Policy
 
-    /// True between a play request and an explicit stop.
+    /// Given up, but willing to try again if the network drops and returns.
     private var waitingForNetwork = false
+    /// True between a play request and an explicit stop.
     private var isWanted = false
     private var isPlaying = false
+    /// Reconnects made in a row, while online, without playback holding.
     private var attempt = 0
+    private var backoffStep = 0
+    private var playingSince: ContinuousClock.Instant?
     private var notPlayingSince: ContinuousClock.Instant?
 
     private var tasks: [Task<Void, Never>] = []
     private var pendingReconnect: Task<Void, Never>?
     private var monitor: NWPathMonitor?
-    private var wasNetworkSatisfied = true
+    private var isOnline = true
 
     public init(policy: Policy = Policy()) {
         self.policy = policy
@@ -98,8 +108,7 @@ public final class Resilience {
     public func stop() {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
-        pendingReconnect?.cancel()
-        pendingReconnect = nil
+        cancelPending()
         monitor?.cancel()
         monitor = nil
     }
@@ -111,6 +120,7 @@ public final class Resilience {
         waitingForNetwork = false
         isWanted = true
         isPlaying = false
+        playingSince = nil
         notPlayingSince = ContinuousClock.now
     }
 
@@ -118,14 +128,14 @@ public final class Resilience {
         waitingForNetwork = false
         isPlaying = true
         notPlayingSince = nil
-        // Playback is proven, so the next failure starts from the shortest delay.
-        attempt = 0
+        if playingSince == nil { playingSince = ContinuousClock.now }
+        // AVPlayer recovered by itself; reconnecting now would cut healthy audio.
+        cancelPending()
     }
 
     public func notePaused() {
         guard isWanted, isPlaying else { return }
-        isPlaying = false
-        notPlayingSince = ContinuousClock.now
+        endPlayback()
     }
 
     public func noteStalled() { reconnect(.stalled) }
@@ -136,8 +146,24 @@ public final class Resilience {
         waitingForNetwork = false
         isWanted = false
         isPlaying = false
+        playingSince = nil
         notPlayingSince = nil
         attempt = 0
+        backoffStep = 0
+        cancelPending()
+    }
+
+    private func endPlayback() {
+        if let playingSince, ContinuousClock.now - playingSince >= policy.stablePlayback {
+            attempt = 0
+            backoffStep = 0
+        }
+        playingSince = nil
+        isPlaying = false
+        notPlayingSince = ContinuousClock.now
+    }
+
+    private func cancelPending() {
         pendingReconnect?.cancel()
         pendingReconnect = nil
     }
@@ -145,15 +171,19 @@ public final class Resilience {
     // MARK: - Triggers
 
     public func networkChanged(satisfied: Bool) {
-        defer { wasNetworkSatisfied = satisfied }
+        let returned = satisfied && !isOnline
+        isOnline = satisfied
         // Only the return matters; the loss already shows up as a stall.
-        guard satisfied, !wasNetworkSatisfied else { return }
-        if waitingForNetwork {
-            waitingForNetwork = false
-            attempt = 0
-            isWanted = true
-        }
-        reconnect(.networkReturned)
+        guard returned, isWanted || waitingForNetwork else { return }
+        waitingForNetwork = false
+        isWanted = true
+        // Earlier failures were the network's, not the station's: start clean,
+        // and do not sit out a delay that was chosen while offline.
+        cancelPending()
+        endPlayback()
+        attempt = 0
+        backoffStep = 0
+        fire(.networkReturned)
     }
 
     private func watchdogLoop() async {
@@ -168,7 +198,8 @@ public final class Resilience {
 
     private func reconnect(_ reason: ReconnectReason) {
         guard isWanted, pendingReconnect == nil else { return }
-        guard attempt < policy.maxAttempts else {
+        endPlayback()
+        guard attempt < policy.maxAttempts || !isOnline else {
             // Stop asking. The caller decides what to tell the user; hammering a
             // dead host forever helps nobody.
             waitingForNetwork = true
@@ -177,16 +208,21 @@ public final class Resilience {
             onGaveUp?()
             return
         }
-        let delay = policy.backoff[min(attempt, policy.backoff.count - 1)]
-        attempt += 1
-        isPlaying = false
-        notPlayingSince = ContinuousClock.now
+        let delay = policy.backoff[min(backoffStep, policy.backoff.count - 1)]
 
         pendingReconnect = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.isWanted else { return }
             self.pendingReconnect = nil
-            self.onReconnect?(reason, self.attempt)
+            self.backoffStep += 1
+            self.fire(reason)
         }
+    }
+
+    /// Counted here rather than when scheduled, so a reconnect called off by a
+    /// recovery is not held against the station. Neither is one made offline.
+    private func fire(_ reason: ReconnectReason) {
+        if isOnline { attempt += 1 }
+        onReconnect?(reason, attempt)
     }
 }

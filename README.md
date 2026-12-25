@@ -73,7 +73,7 @@ Capture works on 17 stations. The buffer fills as you listen, so a clip can be s
 
 ## Privacy
 
-No account, backend, telemetry or update checks. Skywave talks only to the stations: listings while the panel is open, audio while you listen.
+No account, backend, telemetry or update checks. Skywave talks only to the stations and their listing services. While the panel is open it checks the listings of all eight stations that publish them, once a minute. While you listen it streams the audio and, if the station you are tuned to is one of the eight, checks its listing once a minute even with the panel closed.
 Capture opens a second stream, roughly doubling audio traffic. Favourites, listening days and saved clips stay on your Mac.
 
 Broadcasters retain rights to their programming. Clips are for your own listening.

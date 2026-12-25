@@ -28,8 +28,8 @@ final class AppState {
     /// is otherwise completely silent, which from a global hotkey is unnerving.
     private(set) var justSaved: Moment?
     private(set) var momentError: String?
-    /// Observable, unlike the recorder itself: the panel has to redraw when a
-    /// station starts, or the button stays frozen in its old state.
+    /// Observable, unlike the recorder itself: the panel has to redraw when the
+    /// first audio arrives, or the button stays frozen in its old state.
     private(set) var canSaveMoment = false
 
     /// Stations that were given up on this session. Cleared the moment one is
@@ -64,11 +64,12 @@ final class AppState {
     @ObservationIgnored private var boardTask: Task<Void, Never>?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var sleepTask: Task<Void, Never>?
+    @ObservationIgnored private var heardTask: Task<Void, Never>?
     @ObservationIgnored private var sleepSetAt = Date.distantPast
     @ObservationIgnored private var momentPlayer: AVAudioPlayer?
 
     /// Shows change on the hour and tracks every few minutes, so polling is lazy.
-    private let pollInterval = Duration.seconds(15)
+    private let pollInterval = Duration.seconds(60)
 
     private let isDemo: Bool
 
@@ -93,17 +94,23 @@ final class AppState {
             return
         }
         eventTask = Task { [player] in
-            for await event in player.events { self.handle(event) }
+            for await signal in player.events where player.isCurrent(signal) {
+                self.handle(signal.event)
+            }
         }
 
         nowPlayingCenter.start()
         nowPlayingCenter.onPlay = { [weak self] in self?.resumeOrStart() }
         nowPlayingCenter.onPause = { [weak self] in self?.pause() }
+        nowPlayingCenter.onToggle = { [weak self] in self?.togglePlayback() }
         hotkeys.register(
             playPause: { [weak self] in self?.togglePlayback() },
             keepMoment: { [weak self] in self?.saveMoment() }
         )
 
+        recorder.onAvailabilityChange = { [weak self] in
+            Task { @MainActor in self?.refreshCanSave() }
+        }
         resilience.onReconnect = { [weak self] reason, attempt in
             self?.reconnect(reason, attempt: attempt)
         }
@@ -180,7 +187,10 @@ final class AppState {
         unreachable.insert(station.id)
         reconnecting = nil
         isLoading = false
-        isPlaying = false
+        setPlaying(false)
+        player.stop()
+        pollTask?.cancel()
+        pollTask = nil
         recorder.stop()
         canSaveMoment = false
         publish()
@@ -198,9 +208,15 @@ final class AppState {
 
     func isCurrent(_ station: Station) -> Bool { current?.id == station.id }
 
-    /// Media keys and the global hotkey.
+    /// What the next press of play/pause will do, and so what the button says.
+    var playbackToggle: PlaybackToggle {
+        PlaybackToggle(isTuned: current != nil, isPaused: isPaused,
+                       gaveUp: current.map(isUnreachable) ?? false)
+    }
+
+    /// The panel button, the media key and the global hotkey.
     func togglePlayback() {
-        if current != nil, !isPaused {
+        if playbackToggle == .pause {
             pause()
         } else if let station = current ?? lastStation ?? catalog?.favorites.first {
             // Falls back to the first favourite, so the hotkey does something
@@ -226,8 +242,8 @@ final class AppState {
         canSaveMoment = false
         pollTask?.cancel()
         pollTask = nil
+        setPlaying(false)
         player.stop()
-        isPlaying = false
         isLoading = false
         isPaused = true
         reconnecting = nil
@@ -236,7 +252,7 @@ final class AppState {
 
     /// Click on a row: pause if it is already the current station, otherwise switch.
     func toggle(_ station: Station) {
-        if isCurrent(station), !isPaused {
+        if isCurrent(station), playbackToggle == .pause {
             pause()
         } else {
             play(station)
@@ -247,6 +263,7 @@ final class AppState {
         stopMoment()
         resilience.noteStopped()
         unreachable.remove(station.id)
+        setPlaying(false)
         current = station
         lastStation = station
         notifications.reset(station: station)
@@ -272,7 +289,11 @@ final class AppState {
             return
         }
         recorder.start(url: station.stream)
-        canSaveMoment = true
+        refreshCanSave()
+    }
+
+    private func refreshCanSave() {
+        canSaveMoment = recorder.hasAudio
     }
 
     // MARK: - Sleep timer
@@ -332,13 +353,13 @@ final class AppState {
 
     func saveMoment() {
         guard let station = current else {
-            momentError = "Nothing is playing"
+            reportMomentFailure("Nothing is playing")
             return
         }
         guard let held = recorder.snapshot() else {
-            momentError = !station.supportsCapture
-                ? "\(station.name) cannot be captured"
-                : "Nothing captured yet"
+            reportMomentFailure(station.supportsCapture
+                ? "Nothing captured yet"
+                : "\(station.name) cannot be captured")
             return
         }
         let title = nowPlaying.track ?? nowPlaying.show
@@ -357,9 +378,15 @@ final class AppState {
                 try? await Task.sleep(for: .seconds(4))
                 if justSaved?.id == moment.id { justSaved = nil }
             } catch {
-                momentError = error.localizedDescription
+                reportMomentFailure(error.localizedDescription)
             }
         }
+    }
+
+    private func reportMomentFailure(_ message: String) {
+        momentError = message
+        // The board is watched exactly while the panel is open.
+        if boardTask == nil { notifications.momentFailed(message) }
     }
 
     func refreshMoments() async {
@@ -416,11 +443,16 @@ final class AppState {
 
     /// Re-establishes the current stream, keeping the station selected so the
     /// panel does not flicker back to "nothing on air".
-    /// - Parameter attempt: consecutive failures since playback last worked.
-    ///   Past a few, the silence needs explaining.
+    /// - Parameter attempt: reconnects in a row since playback last held. At the
+    ///   third the silence needs explaining, once: a station that keeps playing
+    ///   for a moment would otherwise be reported again on every later one.
     private func reconnect(_ reason: ReconnectReason, attempt: Int) {
         guard let station = current else { return }
-        if attempt >= 3 { notifications.unreachable(station: station) }
+        if attempt == 3 { notifications.unreachable(station: station) }
+        // The network may have come back after giving up; this is a live attempt
+        // again, so the button has to offer Pause.
+        unreachable.remove(station.id)
+        if pollTask == nil { startPolling(station) }
         reconnecting = reason
         isLoading = true
         resilience.noteStarted()
@@ -463,10 +495,37 @@ final class AppState {
         nowPlayingCenter.update(station: current, playing: nowPlaying, isPlaying: isPlaying)
     }
 
+    /// Keeps "last heard" true to the end of a session, not its beginning. The
+    /// minute tick covers a quit or a crash.
+    private func setPlaying(_ playing: Bool) {
+        guard playing != isPlaying else { return }
+        isPlaying = playing
+        heardTask?.cancel()
+        heardTask = nil
+        guard playing else {
+            noteHeard()
+            return
+        }
+        heardTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.noteHeard()
+                // Held audio also expires when capture has died on its own.
+                self?.refreshCanSave()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
+    }
+
+    private func noteHeard() {
+        guard let current else { return }
+        reachability.noteHeard(current)
+        reachabilityRevision += 1
+    }
+
     private func handle(_ event: PlayerEvent) {
         switch event {
         case .timeControl(let state):
-            isPlaying = state == .playing
+            setPlaying(state == .playing)
             isLoading = state == .waitingToPlay
             if state == .playing {
                 resilience.notePlaying()
@@ -474,8 +533,6 @@ final class AppState {
                 if let current {
                     notifications.recovered(station: current)
                     unreachable.remove(current.id)
-                    reachability.noteHeard(current)
-                    reachabilityRevision += 1
                     // Counted on sound, not on the click: a dead station that
                     // never played is not a station that got chosen.
                     playLog.notePlayed(current)
@@ -490,11 +547,10 @@ final class AppState {
             // ICY only speaks for stations that have no adapter to poll.
             guard let current, !current.adapter.isPolled else { return }
             let parsed = IcyAdapter.parse(streamTitle: title)
-            guard !parsed.isEmpty else { return }
             nowPlaying.track = parsed.track
             publish()
-        case .failedToPlayToEnd:
-            isPlaying = false
+        case .failedToPlayToEnd, .ended:
+            setPlaying(false)
             isLoading = false
             resilience.noteFailed()
             publish()

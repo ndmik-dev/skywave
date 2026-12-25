@@ -33,8 +33,7 @@
       "adapter": "hls",
       "gain": 1.0,
       "measuredLufs": -22.5,
-      "favorite": true,
-      "hls": true
+      "favorite": true
     },
     {
       "id": "cashmere-radio",

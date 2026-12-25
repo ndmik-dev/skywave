@@ -95,7 +95,7 @@ private struct OnAir: View {
                     Spacer(minLength: 0)
                 }
                 HStack(spacing: 10) {
-                    let play = state.current == nil || state.isPaused
+                    let play = state.playbackToggle == .play
                     Button(action: state.togglePlayback) {
                         Label(play ? "Play" : "Pause", systemImage: play ? "play.fill" : "pause.fill")
                             .frame(width: 74, height: 26)
@@ -240,8 +240,6 @@ private struct Footer: View {
 private struct FooterRow: View {
     let icon: String
     let title: String
-    let key: String
-    let enabled: Bool
 
     @State private var isHovered = false
 
@@ -252,17 +250,14 @@ private struct FooterRow: View {
                 .frame(width: 16, alignment: .center)
             Text(title)
             Spacer(minLength: 8)
-            Text(key)
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
         }
         .font(.system(size: 12.5))
-        .foregroundStyle(enabled ? AnyShapeStyle(.primary.opacity(0.75)) : AnyShapeStyle(.tertiary))
+        .foregroundStyle(.primary.opacity(0.75))
         .padding(.horizontal, 6)
         .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
-        .background(isHovered && enabled ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 6))
+        .background(isHovered ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 6))
         .onHover { isHovered = $0 }
     }
 }
@@ -317,9 +312,7 @@ private struct SleepRow: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             FooterRow(
                 icon: state.sleepUntil == nil ? "moon" : "moon.fill",
-                title: title(at: context.date),
-                key: "",
-                enabled: true
+                title: title(at: context.date)
             )
         }
     }

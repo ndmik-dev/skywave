@@ -17,16 +17,38 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
     /// Timestamped so the window is exactly `seconds` whatever the bitrate is,
     /// including variable ones.
     private var chunks: [(at: ContinuousClock.Instant, data: Data)] = []
-    private var contentType = ""
+    private var codec: AudioCodec?
+    /// What the current connection has sent before proving to be audio. Kept
+    /// apart so an error page neither joins nor replaces the held audio.
+    private var unproven = Data()
+    /// When the current connection proved to be audio.
+    private var audioSince: ContinuousClock.Instant?
     private var session: URLSession?
     private var task: URLSessionDataTask?
     /// The URL to hold, while it is wanted. Nil once stopped, which is how a
     /// finished request tells a deliberate stop from a dropped connection.
     private var wanted: URL?
     private var retry: Task<Void, Never>?
+    private let retryPolicy: CaptureRetry
+    private var failures = 0
+    /// The status of the current or last connection, if it was turned away.
+    private var rejection: Int?
+    private let configuration: URLSessionConfiguration
 
-    public init(seconds: TimeInterval = 60) {
+    /// Called, on any thread, when there starts or stops being audio to save.
+    /// Set it before `start`.
+    public var onAvailabilityChange: (@Sendable () -> Void)?
+
+    public convenience init(seconds: TimeInterval = 60) {
+        self.init(seconds: seconds, retry: CaptureRetry(), configuration: .ephemeral)
+    }
+
+    package init(seconds: TimeInterval = 60, retry: CaptureRetry, configuration: URLSessionConfiguration) {
         self.seconds = seconds
+        retryPolicy = retry
+        configuration.timeoutIntervalForRequest = 20
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        self.configuration = configuration
         super.init()
     }
 
@@ -34,19 +56,33 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
         lock.withLock { wanted != nil }
     }
 
-    public func start(url: URL) {
+    /// Whether a moment saved now would hold anything.
+    public var hasAudio: Bool {
         lock.withLock {
-            guard wanted != url else { return }
-            stopLocked()
-            wanted = url
-            connectLocked(to: url)
+            trimLocked()
+            return !chunks.isEmpty
+        }
+    }
+
+    /// Asking again for the URL already being held keeps what is held. It also
+    /// cuts a retry delay short, since the player has just redialled the same
+    /// station, unless the station refused.
+    public func start(url: URL) {
+        change {
+            if wanted == url {
+                guard task == nil, !CaptureRetry.isRefusal(rejection) else { return }
+                retry?.cancel()
+                retry = nil
+                connectLocked(to: url)
+            } else {
+                stopLocked()
+                wanted = url
+                connectLocked(to: url)
+            }
         }
     }
 
     private func connectLocked(to url: URL) {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
 
         // No `Icy-MetaData` header: metadata would be interleaved into the audio
@@ -54,11 +90,12 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
         let task = session.dataTask(with: URLRequest(url: url))
         self.session = session
         self.task = task
+        rejection = nil
         task.resume()
     }
 
     public func stop() {
-        lock.withLock { stopLocked() }
+        change { stopLocked() }
     }
 
     private func stopLocked() {
@@ -68,8 +105,22 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
         session = nil
         task = nil
         wanted = nil
-        contentType = ""
+        codec = nil
+        unproven = Data()
+        audioSince = nil
+        rejection = nil
+        failures = 0
         chunks.removeAll()
+    }
+
+    /// Runs `body` under the lock and reports, outside it, if availability changed.
+    private func change(_ body: () -> Void) {
+        let changed = lock.withLockUnchecked {
+            let hadAudio = !chunks.isEmpty
+            body()
+            return hadAudio == chunks.isEmpty
+        }
+        if changed { onAvailabilityChange?() }
     }
 
     /// The capture connection is separate from the player's, so it can die on
@@ -77,12 +128,15 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
     /// nothing but stale audio. Reconnects until told to stop.
     private func reconnectLocked() {
         guard let url = wanted else { return }
+        let delay = retryPolicy.delay(afterFailures: failures, status: rejection)
+        failures += 1
         retry?.cancel()
         retry = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: delay)
             guard let self else { return }
-            self.lock.withLock {
+            self.change {
                 guard !Task.isCancelled, self.wanted == url, self.task == nil else { return }
+                self.trimLocked()
                 self.connectLocked(to: url)
             }
         }
@@ -100,49 +154,19 @@ public final class StreamRecorder: NSObject, @unchecked Sendable {
     public func snapshot() -> (data: Data, fileExtension: String)? {
         lock.withLock {
             trimLocked()
-            guard !chunks.isEmpty else { return nil }
+            guard !chunks.isEmpty, let codec else { return nil }
             var data = Data()
             data.reserveCapacity(chunks.reduce(0) { $0 + $1.data.count })
             for chunk in chunks { data.append(chunk.data) }
 
-            let isAAC = contentType.contains("aac")
             // The window opens mid-frame. Players tolerate that, but converters
             // do not: afconvert refuses an ADTS file whose first bytes are the
             // tail of a frame, so the leading partial frame is dropped.
-            if let start = Self.firstFrame(in: data, isAAC: isAAC), start > 0 {
+            if let start = codec.firstFrame(in: data), start > 0 {
                 data = data.subdata(in: start..<data.count)
             }
-            return (data, isAAC ? "aac" : "mp3")
+            return (data, codec.rawValue)
         }
-    }
-
-    /// Offset of the first whole audio frame.
-    ///
-    /// For ADTS the candidate is confirmed by checking that the frame it declares
-    /// lands on another sync word — a lone 0xFFF can easily be payload.
-    private static func firstFrame(in data: Data, isAAC: Bool) -> Int? {
-        let bytes = [UInt8](data.prefix(64 * 1024))
-        guard bytes.count > 8 else { return nil }
-        for index in 0..<(bytes.count - 8) {
-            guard bytes[index] == 0xFF else { continue }
-            if isAAC {
-                guard bytes[index + 1] & 0xF6 == 0xF0 else { continue }
-                let length = (Int(bytes[index + 3] & 0x03) << 11)
-                    | (Int(bytes[index + 4]) << 3)
-                    | (Int(bytes[index + 5]) >> 5)
-                let next = index + length
-                guard length > 7, next + 1 < bytes.count,
-                      bytes[next] == 0xFF, bytes[next + 1] & 0xF6 == 0xF0 else { continue }
-                return index
-            }
-            // MPEG audio: eleven sync bits, and neither the layer nor the
-            // bitrate field may be the reserved value.
-            guard bytes[index + 1] & 0xE0 == 0xE0,
-                  bytes[index + 1] & 0x06 != 0x00,
-                  bytes[index + 2] & 0xF0 != 0xF0 else { continue }
-            return index
-        }
-        return nil
     }
 
     private func trimLocked() {
@@ -162,13 +186,12 @@ extension StreamRecorder: URLSessionDataDelegate {
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        let type = (response as? HTTPURLResponse)?
-            .value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
         let accepted = lock.withLock {
-            guard task === dataTask, let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode) else { return false }
-            if contentType != type { chunks.removeAll() }
-            contentType = type
+            guard task === dataTask, let http = response as? HTTPURLResponse else { return false }
+            guard (200..<300).contains(http.statusCode) else {
+                rejection = http.statusCode
+                return false
+            }
             return true
         }
         completionHandler(accepted ? .allow : .cancel)
@@ -179,9 +202,25 @@ extension StreamRecorder: URLSessionDataDelegate {
         dataTask: URLSessionDataTask,
         didReceive data: Data
     ) {
-        lock.withLock {
+        change {
             guard task === dataTask else { return }
-            chunks.append((ContinuousClock.now, data))
+            if audioSince != nil {
+                chunks.append((ContinuousClock.now, data))
+            } else {
+                unproven.append(data)
+                guard let found = AudioCodec.detect(in: unproven) else {
+                    // Completion then schedules the retry.
+                    let searched = unproven.count - AudioCodec.tagLength(in: unproven)
+                    if searched >= AudioCodec.searchLimit { dataTask.cancel() }
+                    return
+                }
+                // One file cannot hold two codecs.
+                if codec != found { chunks.removeAll() }
+                codec = found
+                audioSince = ContinuousClock.now
+                chunks.append((ContinuousClock.now, unproven.dropFirst(AudioCodec.tagLength(in: unproven))))
+                unproven = Data()
+            }
             trimLocked()
         }
     }
@@ -194,18 +233,15 @@ extension StreamRecorder: URLSessionDataDelegate {
         // An endless stream only ends by failing, so any completion while the
         // recorder is still wanted means the connection dropped. Held audio is
         // kept: a gap is better than losing the last minute entirely.
-        lock.withLock {
+        change {
             guard self.task === task else { return }
             self.task = nil
             self.session = nil
+            unproven = Data()
+            if let audioSince, ContinuousClock.now - audioSince >= retryPolicy.stableCapture { failures = 0 }
+            audioSince = nil
             session.finishTasksAndInvalidate()
             reconnectLocked()
         }
-    }
-}
-
-private extension Duration {
-    var seconds: TimeInterval {
-        TimeInterval(components.seconds) + TimeInterval(components.attoseconds) / 1e18
     }
 }

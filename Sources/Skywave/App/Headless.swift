@@ -27,10 +27,12 @@ enum Headless {
         var failure: String?
 
         let events = Task {
-            for await event in player.events {
+            for await signal in player.events {
+                let event = signal.event
                 switch event {
                 case .timeControl(.playing): reachedPlaying = true
                 case .failedToPlayToEnd(let message): failure = message
+                case .ended: failure = "stream ended"
                 case .itemStatus(.failed): failure = failure ?? "item failed"
                 default: break
                 }

@@ -8,6 +8,7 @@ import SkywaveKit
 final class NowPlayingCenter {
     var onPlay: (() -> Void)?
     var onPause: (() -> Void)?
+    var onToggle: (() -> Void)?
 
     private let info = MPNowPlayingInfoCenter.default()
     private let commands = MPRemoteCommandCenter.shared()
@@ -24,7 +25,7 @@ final class NowPlayingCenter {
             }
         }
         commands.togglePlayPauseCommand.addTarget { [weak self] _ in
-            self?.onPlay?()
+            self?.onToggle?()
             return .success
         }
         // Live radio has nothing to seek or skip through.

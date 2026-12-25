@@ -1,11 +1,11 @@
 import Foundation
 import SkywaveKit
 
-/// Phase 0 harness.
+/// Endurance harness.
 ///
-/// The one unverified assumption in the plan: does AVPlayer tolerate an endless
-/// Icecast body with no `Content-Length`? This plays one stream for N minutes and
-/// reports every stall, error-log entry and playback interruption.
+/// The design rests on AVPlayer tolerating an endless Icecast body with no
+/// `Content-Length`. This plays one stream for N minutes and reports every stall,
+/// error-log entry and playback interruption.
 ///
 /// Pass criterion: 30–40 min of continuous playback with no `AVPlayerItemPlaybackStalled`.
 @main
@@ -24,7 +24,7 @@ struct Station {
     let gain: Float
 }
 
-/// Two hardcoded stations, per the plan: one plain Icecast, one behind NTS's relay.
+/// Two hardcoded stations: one plain Icecast, one behind NTS's relay.
 let knownStations: [Station] = [
     Station(id: "nts", name: "NTS 1",
             url: URL(string: "https://stream-relay-geo.ntslive.net/stream")!,

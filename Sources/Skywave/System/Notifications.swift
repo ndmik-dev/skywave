@@ -2,7 +2,7 @@ import Foundation
 import SkywaveKit
 import UserNotifications
 
-/// Two notifications, and deliberately no others.
+/// Three notifications, and deliberately no others.
 ///
 /// Nothing is posted for track changes: an Airtime station turns over every few
 /// minutes, which would be twenty banners an hour and would get the whole lot
@@ -43,6 +43,12 @@ final class Notifications {
             body: "Not responding. Still trying.",
             id: "trouble-\(station.id)"
         )
+    }
+
+    /// Keeping a moment from the hotkey failed while the panel, which would have
+    /// said so, was closed.
+    func momentFailed(_ message: String) {
+        post(title: "Moment not saved", body: message, id: "moment-failed")
     }
 
     func recovered(station: Station) {
