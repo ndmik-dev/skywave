@@ -12,7 +12,7 @@ body:
     id: versions
     attributes:
       label: Skywave and macOS versions
-      placeholder: Skywave 1.0.1, macOS 15.5
+      placeholder: Skywave 1.0.2, macOS 15.5
     validations:
       required: true
   - type: input

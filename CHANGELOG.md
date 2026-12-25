@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.2](https://github.com/ndmik-dev/skywave/releases/tag/v1.0.2) · 2026-12-26
+
+- Skywave no longer crashes at launch on some Macs after a Homebrew install.
+
 ## [1.0.1](https://github.com/ndmik-dev/skywave/releases/tag/v1.0.1) · 2026-12-25
 
 - The play/pause media key and headphone button now pause as well as play.
