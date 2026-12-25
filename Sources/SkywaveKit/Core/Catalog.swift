@@ -17,10 +17,16 @@ public struct Catalog: Codable, Sendable {
 
     /// Loads `stations.json` from the package bundle.
     public static func bundled() throws -> Catalog {
-        guard let url = Bundle.module.url(forResource: "stations", withExtension: "json") else {
+        guard let url = resources.url(forResource: "stations", withExtension: "json") else {
             throw CatalogError.missingResource
         }
         return try load(contentsOf: url)
+    }
+
+    /// `Bundle.module` alone is not enough in the assembled app: some Swift toolchains look for the bundle only next to
+    /// Contents and in the build directory, which Homebrew deletes after the install.
+    private static var resources: Bundle {
+        Bundle.main.resourceURL.flatMap { Bundle(url: $0.appendingPathComponent("Skywave_SkywaveKit.bundle")) } ?? .module
     }
 
     public static func load(contentsOf url: URL) throws -> Catalog {

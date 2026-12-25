@@ -19,4 +19,5 @@ jobs:
       - run: swift --version
       - run: swift run Checks
       - run: Scripts/bundle.sh
-      - run: build/Skywave.app/Contents/MacOS/Skywave --check
+      # Without the build directory, as on a Mac after `brew install`.
+      - run: rm -rf .build && build/Skywave.app/Contents/MacOS/Skywave --check
