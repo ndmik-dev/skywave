@@ -32,15 +32,13 @@ Manual checks on a fresh `/Applications/Skywave.app` install:
 
 - [ ] **Homebrew source builds (current):** `Scripts/bundle.sh` applies a local ad-hoc signature (`codesign --force --sign -`), verified with `codesign --verify --strict`. Suitable for local builds from source; does not require a Developer ID, cannot be redistributed as prebuilt binaries, and cannot use ShazamKit.
 - [ ] **Prebuilt binary distribution (if added later):** sign with a Developer ID Application certificate (`--options runtime`), notarize with `xcrun notarytool`, staple with `xcrun stapler`, and verify with `codesign --verify --deep --strict` and `spctl -a -t exec -vv`.
-- [ ] Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Bundling/Info.plist` before tagging.
 
-## 4. Homebrew tap
+## 4. Release
 
-The formula lives in [`ndmik-dev/homebrew-tap`](https://github.com/ndmik-dev/homebrew-tap) and builds from the release tarball.
+A version tag does the rest: the `Release` workflow runs the tests and publishes the GitHub release, and the [tap](https://github.com/ndmik-dev/homebrew-tap#releasing-an-app) builds, tests and pushes the formula. Do not create the release or edit the formula by hand.
 
-- [ ] Add the release to `CHANGELOG.md`, commit the version bump and push `main`, then push a semver tag (`vX.Y.Z`) and publish a GitHub Release.
-- [ ] In the tap, point `Formula/skywave.rb` at `https://github.com/ndmik-dev/skywave/archive/refs/tags/vX.Y.Z.tar.gz` and its `sha256`.
-- [ ] Validate in the tap repo before pushing:
-  - `brew style Formula/skywave.rb`
-  - `brew audit --strict --online ndmik-dev/tap/skywave`
-  - Clean `brew install --build-from-source`, `brew test`, and `skywave-install` on macOS.
+- [ ] Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Bundling/Info.plist`, and the version in `.github/ISSUE_TEMPLATE/bug.yml`.
+- [ ] Add the release to `CHANGELOG.md`: its section becomes the release notes.
+- [ ] Commit, push `main`, then push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+- [ ] Update the formula without waiting for the schedule, which GitHub may delay for hours: `gh workflow run bump.yml -R ndmik-dev/homebrew-tap`.
+- [ ] Once `bump` is green: `brew update && brew upgrade skywave && skywave-install`.
