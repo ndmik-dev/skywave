@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.1](https://github.com/ndmik-dev/skywave/releases/tag/v1.0.1) · 2026-12-25
+
+- The play/pause media key and headphone button now pause as well as play.
+- Skywave reconnects when a stream ends on the station's side and as soon as the network returns.
+- A saved moment is always playable audio. Skywave no longer saves a clip from a broken capture.
+- Long show titles and repeated names no longer break saving a moment.
+- Listings are checked once a minute instead of every 15 seconds.
+
 ## [1.0.0](https://github.com/ndmik-dev/skywave/releases/tag/v1.0.0) · 2026-12-20
 
 First public release.
