@@ -51,10 +51,11 @@ func playerChecks() async {
     let reported = await until { post(first); return ended.current > 0 }
 
     // Queued by the first item, handled once the second is playing.
-    ended.current = 0
     post(first)
     await Task.yield()
     player.play(url: url)
+    // Not before `play`: a slow runner may handle the event while the first item is still the current one.
+    ended.current = 0
     for _ in 0..<20 {
         post(first)
         try? await Task.sleep(for: .milliseconds(5))
